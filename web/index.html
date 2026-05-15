@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MQTT Event Viewer</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #0a0a0f;
+            --bg-secondary: #12121a;
+            --bg-card: #1a1a24;
+            --accent: #00ff88;
+            --accent-dim: #00cc6a;
+            --text-primary: #e8e8e8;
+            --text-secondary: #888;
+            --border: #2a2a35;
+            --error: #ff4466;
+            --warning: #ffaa00;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Outfit', sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            background-image: 
+                radial-gradient(ellipse at 20% 0%, rgba(0, 255, 136, 0.08) 0%, transparent 50%),
+                radial-gradient(ellipse at 80% 100%, rgba(0, 200, 100, 0.05) 0%, transparent 50%);
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent) 0%, #00ccff 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 0.5rem;
+        }
+
+        .subtitle {
+            color: var(--text-secondary);
+            font-size: 1rem;
+        }
+
+        .status-bar {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 1rem;
+            padding: 1rem 1.5rem;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            margin-bottom: 2rem;
+        }
+
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--error);
+            box-shadow: 0 0 10px var(--error);
+            transition: all 0.3s ease;
+        }
+
+        .status-indicator.connected {
+            background: var(--accent);
+            box-shadow: 0 0 15px var(--accent);
+            animation: pulse 2s infinite;
+        }
+
+        .status-indicator.connecting {
+            background: var(--warning);
+            box-shadow: 0 0 10px var(--warning);
+            animation: blink 0.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        .status-text {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.9rem;
+        }
+
+        .topic-badge {
+            background: rgba(0, 255, 136, 0.1);
+            border: 1px solid var(--accent-dim);
+            color: var(--accent);
+            padding: 0.25rem 0.75rem;
+            border-radius: 20px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+        }
+
+        .events-container {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            overflow: hidden;
+        }
+
+        .events-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border);
+            background: var(--bg-card);
+        }
+
+        .events-header h2 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .event-count {
+            background: var(--accent);
+            color: var(--bg-primary);
+            padding: 0.2rem 0.6rem;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        .clear-btn {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            font-family: 'Outfit', sans-serif;
+            font-size: 0.85rem;
+            transition: all 0.2s ease;
+        }
+
+        .clear-btn:hover {
+            border-color: var(--error);
+            color: var(--error);
+        }
+
+        .events-list {
+            max-height: 500px;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: var(--border) transparent;
+        }
+
+        .events-list::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .events-list::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .events-list::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        .event-item {
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border);
+            animation: slideIn 0.3s ease;
+        }
+
+        .event-item:last-child {
+            border-bottom: none;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .event-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.5rem;
+        }
+
+        .event-time {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        .event-index {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            color: var(--accent-dim);
+            background: rgba(0, 255, 136, 0.1);
+            padding: 0.15rem 0.5rem;
+            border-radius: 4px;
+        }
+
+        .event-payload {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.9rem;
+            background: var(--bg-primary);
+            padding: 0.75rem 1rem;
+            border-radius: 8px;
+            border-left: 3px solid var(--accent);
+            word-break: break-all;
+            white-space: pre-wrap;
+        }
+
+        .event-payload.binary {
+            border-left-color: #ff9500;
+        }
+
+        .payload-type {
+            display: inline-block;
+            font-size: 0.7rem;
+            padding: 0.15rem 0.4rem;
+            border-radius: 4px;
+            margin-bottom: 0.35rem;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .payload-type.json {
+            background: rgba(0, 255, 136, 0.15);
+            color: var(--accent);
+        }
+
+        .payload-type.text {
+            background: rgba(100, 150, 255, 0.15);
+            color: #6496ff;
+        }
+
+        .payload-type.binary {
+            background: rgba(255, 149, 0, 0.15);
+            color: #ff9500;
+        }
+
+        .hex-view {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.25rem;
+        }
+
+        .hex-byte {
+            background: rgba(255, 149, 0, 0.1);
+            padding: 0.15rem 0.35rem;
+            border-radius: 3px;
+            font-size: 0.8rem;
+        }
+
+        .binary-info {
+            color: var(--text-secondary);
+            font-size: 0.8rem;
+            margin-top: 0.35rem;
+        }
+
+        .empty-state {
+            padding: 3rem;
+            text-align: center;
+            color: var(--text-secondary);
+        }
+
+        .empty-state svg {
+            width: 48px;
+            height: 48px;
+            margin-bottom: 1rem;
+            opacity: 0.5;
+        }
+
+        .connection-info {
+            margin-top: 2rem;
+            padding: 1rem 1.5rem;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        .connection-info code {
+            color: var(--accent);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>MQTT Event Viewer</h1>
+            <p class="subtitle">Real-time events from NATS via MQTT over WebSocket</p>
+        </header>
+
+        <div class="status-bar">
+            <div class="status-indicator" id="statusIndicator"></div>
+            <span class="status-text" id="statusText">Disconnected</span>
+            <span class="topic-badge">user/1</span>
+        </div>
+
+        <div class="events-container">
+            <div class="events-header">
+                <h2>
+                    Events
+                    <span class="event-count" id="eventCount">0</span>
+                </h2>
+                <button class="clear-btn" id="clearBtn">Clear All</button>
+            </div>
+            <div class="events-list" id="eventsList">
+                <div class="empty-state" id="emptyState">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
+                    </svg>
+                    <p>Waiting for events...</p>
+                    <p style="margin-top: 0.5rem; font-size: 0.85rem;">Messages published to <code style="color: var(--accent);">user/1</code> will appear here</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="connection-info">
+            <strong>Test with:</strong><br>
+            <code>nats pub user.1 "Hello NATS"</code>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/mqtt@5.3.4/dist/mqtt.min.js"></script>
+    <script>
+        const MQTT_BROKER = 'ws://localhost:9001';
+        const TOPIC = 'user/1';
+
+        const statusIndicator = document.getElementById('statusIndicator');
+        const statusText = document.getElementById('statusText');
+        const eventsList = document.getElementById('eventsList');
+        const eventCount = document.getElementById('eventCount');
+        const emptyState = document.getElementById('emptyState');
+        const clearBtn = document.getElementById('clearBtn');
+
+        let events = [];
+        let eventIndex = 0;
+
+        function setStatus(status) {
+            statusIndicator.className = 'status-indicator';
+            switch (status) {
+                case 'connected':
+                    statusIndicator.classList.add('connected');
+                    statusText.textContent = 'Connected';
+                    break;
+                case 'connecting':
+                    statusIndicator.classList.add('connecting');
+                    statusText.textContent = 'Connecting...';
+                    break;
+                case 'disconnected':
+                    statusText.textContent = 'Disconnected';
+                    break;
+                case 'error':
+                    statusText.textContent = 'Connection Error';
+                    break;
+            }
+        }
+
+        function formatTime(date) {
+            return date.toLocaleTimeString('en-US', { 
+                hour12: false, 
+                hour: '2-digit', 
+                minute: '2-digit', 
+                second: '2-digit',
+                fractionalSecondDigits: 3
+            });
+        }
+
+        function isBinary(buffer) {
+            // Check if buffer contains non-printable characters
+            for (let i = 0; i < buffer.length; i++) {
+                const byte = buffer[i];
+                // Allow printable ASCII (32-126), newline, tab, carriage return
+                if (byte < 32 && byte !== 9 && byte !== 10 && byte !== 13) {
+                    return true;
+                }
+                if (byte > 126 && byte < 160) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function formatHex(buffer) {
+            const bytes = Array.from(buffer);
+            const hexBytes = bytes.map(b => 
+                `<span class="hex-byte">${b.toString(16).padStart(2, '0').toUpperCase()}</span>`
+            ).join('');
+            return `<div class="hex-view">${hexBytes}</div>`;
+        }
+
+        function formatPayload(buffer) {
+            const binary = isBinary(buffer);
+            
+            if (binary) {
+                return {
+                    type: 'binary',
+                    content: formatHex(buffer),
+                    info: `${buffer.length} bytes`
+                };
+            }
+
+            const text = buffer.toString();
+            
+            try {
+                const json = JSON.parse(text);
+                return {
+                    type: 'json',
+                    content: JSON.stringify(json, null, 2),
+                    info: null
+                };
+            } catch {
+                return {
+                    type: 'text',
+                    content: text,
+                    info: null
+                };
+            }
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function addEvent(buffer) {
+            eventIndex++;
+            const formatted = formatPayload(buffer);
+            const event = {
+                index: eventIndex,
+                time: new Date(),
+                type: formatted.type,
+                content: formatted.content,
+                info: formatted.info
+            };
+            events.unshift(event);
+
+            emptyState.style.display = 'none';
+
+            const eventEl = document.createElement('div');
+            eventEl.className = 'event-item';
+            
+            const isBinaryType = event.type === 'binary';
+            const contentHtml = isBinaryType ? event.content : escapeHtml(event.content);
+            
+            eventEl.innerHTML = `<div class="event-meta"><span class="event-time">${formatTime(event.time)}</span><span class="event-index">#${event.index}</span></div><div class="event-payload${isBinaryType ? ' binary' : ''}"><span class="payload-type ${event.type}">${event.type}</span>${isBinaryType ? contentHtml : `<pre style="margin:0">${contentHtml}</pre>`}${event.info ? `<div class="binary-info">${event.info}</div>` : ''}</div>`;
+
+            eventsList.insertBefore(eventEl, eventsList.firstChild);
+            eventCount.textContent = events.length;
+        }
+
+        function clearEvents() {
+            events = [];
+            eventIndex = 0;
+            eventsList.innerHTML = '';
+            eventsList.appendChild(emptyState);
+            emptyState.style.display = 'block';
+            eventCount.textContent = '0';
+        }
+
+        clearBtn.addEventListener('click', clearEvents);
+
+        // Connect to MQTT
+        setStatus('connecting');
+
+        const clientId = 'web_client_' + Math.random().toString(16).substr(2, 8);
+        const client = mqtt.connect(MQTT_BROKER, {
+            clientId: clientId,
+            clean: true,
+            reconnectPeriod: 3000,
+            connectTimeout: 10000
+        });
+
+        client.on('connect', () => {
+            console.log('Connected to MQTT broker');
+            setStatus('connected');
+
+            client.subscribe(TOPIC, { qos: 0 }, (err) => {
+                if (err) {
+                    console.error('Subscribe error:', err);
+                } else {
+                    console.log(`Subscribed to ${TOPIC}`);
+                }
+            });
+        });
+
+        client.on('message', (topic, message) => {
+            console.log('Received:', topic, message);
+            addEvent(message);
+        });
+
+        client.on('error', (err) => {
+            console.error('MQTT error:', err);
+            setStatus('error');
+        });
+
+        client.on('close', () => {
+            console.log('Connection closed');
+            setStatus('disconnected');
+        });
+
+        client.on('reconnect', () => {
+            console.log('Reconnecting...');
+            setStatus('connecting');
+        });
+    </script>
+</body>
+</html>
+
+

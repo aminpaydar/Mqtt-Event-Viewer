@@ -1,0 +1,31 @@
+services:
+  nats:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nats-mqtt-server
+    ports:
+      - "4222:4222"   # NATS client connections
+      - "8222:8222"   # HTTP monitoring
+      - "1883:1883"   # MQTT client connections (TCP)
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8222/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  # WebSocket proxy for browser MQTT clients
+  mqtt-ws-proxy:
+    image: node:20-alpine
+    container_name: mqtt-ws-proxy
+    working_dir: /app
+    volumes:
+      - ./ws-proxy:/app
+    ports:
+      - "9001:9001"   # MQTT over WebSocket
+    depends_on:
+      - nats
+    command: sh -c "npm install && node server.js"
+    restart: unless-stopped
